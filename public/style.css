@@ -1,0 +1,1650 @@
+:root {
+  /* Needs to read clearly over ANY photo, including bright/detailed ones —
+     0.5 still let faces and signage show through too clearly to read text
+     over. Pushed dark and much more opaque; still blurred, just not "glass"
+     enough to fight legibility. */
+  --glass-bg: rgba(255, 255, 255, 0.22);
+  --glass-border: rgba(255, 255, 255, 0.3);
+  --glass-highlight: rgba(255, 255, 255, 0.5);
+  --text: #ffffff;
+  --text-dim: rgba(255, 255, 255, 0.68);
+  --radius: 32px;
+  --blur: 44px;
+  /* Flat px, not clamp()/vw: this device's screen size never changes, and
+     clamp() has repeatedly rendered as if it failed to parse at all on this
+     WebKit build (confirmed on the clock, the weather tiles, and the
+     per-day conditions page) — every clamp() on this page has been replaced
+     with its intended flat value for the same reason. */
+  --panel-width: 345px;
+  --accent: #5AC8FA;
+  /* Width of the black matte bar beside a portrait photo (object-fit: contain
+     on a landscape screen); recomputed per-photo by app.js. 9999px means "no
+     meaningful matte", so the min()/comparisons below fall back to normal. */
+  --matte-l: 9999px;
+  --matte-r: 9999px;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #000;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", system-ui, sans-serif;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+}
+@supports (height: 100dvh) {
+  html, body { height: 100dvh; }
+}
+
+.bg-layer {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  opacity: 0;
+  transition: opacity 2.5s ease-in-out;
+  z-index: 0;
+  background: #000;
+}
+.bg-layer.visible { opacity: 1; }
+/* Landscape photos zoom to fill the landscape screen: proportions kept, overflow trimmed, centered. */
+.bg-layer.fill { object-fit: cover; object-position: center; }
+
+.vignette {
+  position: fixed;
+  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(to top, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0) 38%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 25%);
+  transition: opacity 0.4s ease;
+}
+body[data-expanded="photo"] .vignette { opacity: 0; }
+
+body.night .bg-layer { filter: brightness(0.75) saturate(0.9); }
+body.night .vignette {
+  background:
+    linear-gradient(to top, rgba(0, 0, 0, 0.5) 0%, rgba(0, 0, 0, 0) 40%),
+    linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 26%);
+}
+/* (v108) Night mode no longer turns the cards dark grey: they stay the same
+   light glass; the dimmed photo behind them already makes them calmer. */
+
+/* Pull-down-to-refresh indicator: hidden above the top edge by default,
+   dragged into view 1:1 with the finger by app.js, then spun + reloaded
+   once pulled far enough. */
+.refresh-indicator {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 70;
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  border-radius: 50%;
+  background: rgba(20, 20, 24, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateY(-40px);
+  pointer-events: none;
+}
+.refresh-indicator svg { width: 22px; height: 22px; }
+.refresh-indicator.snapping { transition: opacity 0.2s ease, transform 0.2s ease; }
+.refresh-indicator.spinning svg { animation: refresh-spin 0.7s linear infinite; }
+@keyframes refresh-spin { to { transform: rotate(360deg); } }
+
+/* The pull-to-refresh touch listeners live on this dedicated strip (see
+   setupPullToRefresh in app.js), not on `document` — a document-level touch
+   listener is a documented way to interfere with scrolling elsewhere on an
+   iOS WebKit page, which this strip being the only thing it's ever attached
+   to rules out entirely. 55px keeps it clear of the weather card starting
+   at top: 60px, so it can't block taps on that card either. */
+.pull-zone {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 55px;
+  z-index: 71;
+}
+/* An expanded card's back button sits at top:28px/left:28px — within this
+   strip's own 0-55px band — so without this it became unclickable the
+   moment anything was expanded. Pull-to-refresh isn't meaningful while
+   something's expanded anyway (the JS handler already bails out for that
+   case), so just stop hit-testing this strip entirely then. */
+body[data-expanded] .pull-zone { pointer-events: none; }
+
+#photo-tap-zone {
+  position: fixed;
+  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+#photo-tap-zone:not(.expanded) { z-index: 1; }
+
+.expand-backdrop {
+  position: fixed;
+  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 40;
+  display: none;
+}
+body[data-expanded] .expand-backdrop { display: block; }
+
+#clock-overlay:not(.expanded) {
+  position: fixed;
+  z-index: 2;
+  top: 55px;
+  left: 44px;
+  width: max-content;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  /* Force this onto its own GPU layer so WebKit fully repaints it on every
+     textContent update instead of (on this old WebKit build, apparently)
+     incrementally patching glyphs in place, which otherwise leaves stale
+     text ghosted behind the new text. */
+  -webkit-transform: translateZ(0);
+  transform: translateZ(0);
+  isolation: isolate;
+}
+body[data-expanded]:not([data-expanded="clock"]) .clock-overlay { opacity: 0; pointer-events: none; transition: opacity 0.25s ease; }
+
+/* A portrait photo's left matte bar is often narrower than the clock, so it
+   shifts left to fit inside the bar — but the clock's own TEXT SIZE must
+   stay constant across every photo (landscape or portrait), or it visibly
+   jumps size depending on whatever photo happens to be showing. Position
+   only, never font-size, varies with matte width. */
+body.compact-clock #clock-overlay:not(.expanded) { left: 24px; }
+
+.date {
+  font-size: 24px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.65);
+  margin-bottom: 2px;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.3);
+}
+.time {
+  font-size: 138px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.72) 45%, rgba(230, 244, 255, 0.45) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.3), 0 6px 24px rgba(0, 0, 0, 0.35);
+}
+
+.glass {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%);
+  backdrop-filter: blur(var(--blur)) saturate(180%);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+}
+
+/* Discrete iOS-lock-screen-style widget cards instead of one tall edge-to-edge
+   glass panel: each card is small enough (and never spans the full viewport
+   height) that it doesn't trigger the WebKit bug where a backdrop-filter +
+   border-radius element spanning the full fixed viewport height desyncs into
+   two misaligned composited layers (a crisp clip layer and a separately
+   registered blur/background layer), which showed up as a "ghost" panel edge. */
+.widget-stack {
+  position: fixed;
+  z-index: 2;
+  top: 60px;
+  right: 20px;
+  /* Shrinks to stay inside a portrait photo's right-hand matte bar (with
+     padding) when one is narrower than the normal panel width; a landscape
+     photo leaves --matte-r at 9999px, so this just resolves to the plain
+     panel width like before. */
+  /* Fixed width always — this used to shrink to fit a portrait photo's matte
+     bar and widen back out for a landscape photo, but resizing the whole
+     card column every time the slideshow changes photos was more disruptive
+     than just letting the cards sit at a consistent size and overlap
+     whatever photo is showing, same as the clock already does. */
+  width: var(--panel-width);
+  display: flex;
+  flex-direction: column;
+  /* NOT scrollable, deliberately: nesting this ancestor's own overflow-y:auto
+     around the inner .agenda-list/.reminders-list (each independently
+     scrollable) made touch-scrolling the inner lists stop working entirely
+     on-device — two nested scrollable regions in the same direction is
+     exactly the kind of compound mechanism this WebKit build doesn't
+     reliably route touch gestures through. One scroll container per card
+     (sized to fit below, see .agenda-list/.reminders-list) instead of a
+     second one wrapping all of them. */
+}
+/* Every sibling-spacing `gap` on this page has been replaced with this
+   `> * + *` margin pattern: this WebKit build (iPadOS 15.8 Safari on a
+   1st-gen 12.9" iPad Pro) silently renders flex/grid `gap` as zero in many
+   contexts despite still reserving space for it elsewhere (seen on the
+   widget-stack, a plain `gap: 32px` flex column — about as basic a `gap`
+   use as CSS gets, so nothing using `gap` for inter-element spacing can be
+   trusted here). Plain margin on real DOM siblings doesn't depend on `gap`
+   support at all, so it can't fail the same way. */
+.widget-stack > * + * { margin-top: 32px; }
+
+/* Liquid Glass look (matches iOS's current notification/widget chrome):
+   backdrop-filter blur + saturate, a lighter translucent tint than the old
+   flat dark card, and an inset top-edge highlight for the "glass sheen".
+   backdrop-filter on this element specifically was the thing that rendered
+   fully transparent on this WebKit build months ago (see git history) —
+   but that was iPadOS 15.8; the device has since auto-updated to a current
+   iPadOS, so retrying it here. The rgba background-color is still a real
+   solid layer underneath (not removed), so if backdrop-filter silently
+   no-ops on some build, this still renders as a plain translucent card
+   exactly like before — it only degrades, never goes invisible. */
+.widget {
+  position: relative;
+  border-radius: var(--radius);
+  border: 1px solid var(--glass-border);
+  padding: 32px 28px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(180%) brightness(1.05);
+  backdrop-filter: blur(var(--blur)) saturate(180%) brightness(1.05);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.05),
+    0 10px 30px rgba(0, 0, 0, 0.35);
+  /* Lighter glass means the photo behind shows through much more clearly,
+     so text can no longer rely on a near-opaque dark card for contrast —
+     add a dark shadow directly to the text instead (same technique already
+     used on the clock/time elements over the bare photo background). */
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.75);
+}
+/* NOT overflow: hidden on the card itself (it was here for a while, clipping
+   content to the rounded corners): an `-webkit-overflow-scrolling: touch`
+   descendant appears to never get native touch-scroll promotion on this
+   WebKit build when an ancestor clips overflow — plausibly why touch-drag
+   never worked on .agenda-list/.reminders-list despite every other fix
+   tried. Safe to drop now that both of those lists already cap their own
+   height with their own overflow-y:auto, so nothing actually relies on this
+   ancestor to clip anymore. */
+/* Weather has no scrolling descendant and keeps the safety-net clip; the
+   two cards with a touch-scrolling list inside do not. */
+#weather-section { overflow: hidden; }
+
+.expandable { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.widget:not(.expanded) { transition: opacity 0.25s ease; }
+body[data-expanded] .widget:not(.expanded) { opacity: 0; pointer-events: none; }
+
+.back-btn {
+  display: none;
+  /* Must be `absolute`, not `fixed`: a `backdrop-filter` ancestor makes
+     Safari/WebKit establish a new containing block for fixed descendants
+     (and appears to also leak the ancestor's flex `align-items: center`
+     through), so a fixed button here lands mid-screen instead of the
+     corner. Absolute positioning against the expanded ancestor's own
+     padding box is unaffected by that and lands consistently. */
+  position: absolute;
+  top: 28px;
+  left: 28px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1;
+  align-items: center;
+  justify-content: center;
+  z-index: 3;
+}
+.expandable.expanded .back-btn { display: flex; }
+
+.expandable.expanded {
+  position: fixed;
+  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 50;
+  transition: all 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.widget.expandable.expanded {
+  background: rgba(8, 8, 10, 0.9);
+}
+
+/* The back button must NOT be a flex item of the centered container below:
+   per spec, an absolutely/fixed positioned flex child's *static* position is
+   still computed from the container's align-items/justify-content, and this
+   WebKit version appears to apply explicit top/left as an offset from that
+   centered static position rather than from the container's true edge —
+   landing the button mid-screen either way. Giving the real content its own
+   `.expand-content` flex wrapper, with back-btn as a plain non-flex sibling,
+   sidesteps the bug entirely instead of fighting it again. */
+.expandable.expanded .expand-content {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 80px;
+}
+
+/* Clock expanded */
+.clock-overlay.expanded .time { font-size: 320px; }
+.clock-overlay.expanded .date { font-size: 48px; margin-top: 12px; }
+
+/* Photo expanded (just hides chrome via body selectors above + shows back button) */
+#photo-tap-zone.expanded { background: transparent; }
+
+.weather-current { display: flex; align-items: center; }
+.weather-current > * + * { margin-left: 16px; }
+.weather-icon svg { width: 72px; height: 72px; display: block; flex-shrink: 0; }
+.weather-temp {
+  font-size: 64px;
+  font-weight: 600;
+  line-height: 1;
+  background: linear-gradient(180deg, #ffffff 0%, #ffffff 45%, rgba(230, 244, 255, 0.78) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 14px rgba(0, 0, 0, 0.35);
+}
+.weather-desc { font-size: 19px; color: var(--text-dim); margin-top: 4px; }
+.weather-range { font-size: 16px; color: var(--text-dim); margin-top: 4px; }
+#weather-section { display: flex; flex-direction: column; }
+#weather-section .expand-content { display: flex; flex-direction: column; }
+#weather-section .expand-content > * + * { margin-top: 26px; }
+
+.forecast-row { display: flex; justify-content: space-between; width: 100%; }
+.forecast-row > * + * { margin-left: 4px; }
+/* flex: 1 + min-width: 0 so 5 columns actually divide the card's ~289px
+   content width evenly — without it each column keeps its natural content
+   width, and 5 of those together ran past the card's edge (the same class
+   of bug as the unscoped .weather-left width above). */
+.forecast-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  color: var(--text-dim);
+}
+.forecast-day > * + * { margin-top: 6px; }
+.forecast-day svg { width: 32px; height: 32px; }
+.forecast-day .hi { color: var(--text); font-weight: 600; }
+
+/* Apple's own landscape Weather layout: a fixed-width left rail (location,
+   big temp, condition) beside a scrollable right column that holds the
+   hourly strip, 10-day list and detail-card grid — instead of everything
+   stacked in one narrow centered column with most of the screen unused. */
+#weather-section.expanded .expand-content {
+  flex-direction: row;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+#weather-section.expanded .expand-content > * + * { margin-top: 0; margin-left: 100px; }
+.weather-left {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-top: 24px;
+  width: 100%;
+}
+.weather-left > * + * { margin-top: 18px; }
+/* 480px is the expanded (fullscreen) left-rail width only — this was never
+   scoped before and forced the same 480px even in the small collapsed card,
+   which is only ~345px wide total: the forecast row had nowhere near enough
+   room and silently lost its second day off the right edge of the card. */
+#weather-section.expanded .weather-left { width: 480px; }
+#weather-section.expanded .weather-current > * + * {
+  margin-left: 36px;
+}
+#weather-section.expanded .weather-right {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-right: 8px;
+  -webkit-overflow-scrolling: touch;
+}
+#weather-section.expanded .weather-right > * + * { margin-top: 68px; }
+#weather-section.expanded .weather-icon svg { width: 190px; height: 190px; }
+#weather-section.expanded .weather-temp { font-size: 140px; }
+#weather-section.expanded .weather-desc { font-size: 38px; margin-top: 26px; }
+#weather-section.expanded .weather-range { font-size: 30px; margin-top: 28px; }
+#weather-section.expanded .forecast-row { display: none; }
+
+.weather-feelslike { font-size: 16px; color: var(--text-dim); margin-top: 2px; display: none; }
+#weather-section.expanded .weather-feelslike { display: block; font-size: 28px; margin-top: 26px; }
+
+/* Apple Weather-style hourly strip: a horizontally scrollable row of the
+   next ~24 hours, each with a time label, condition icon and temperature —
+   sits right below the current conditions, above the 10-day list, matching
+   Apple's own ordering. */
+.hourly-row {
+  display: none;
+  width: 100%;
+  overflow-x: auto;
+  flex-shrink: 0;
+  scrollbar-width: none;
+  padding-bottom: 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  -webkit-overflow-scrolling: touch;
+}
+.hourly-row > * + * { margin-left: 44px; }
+.hourly-row::-webkit-scrollbar { display: none; }
+#weather-section.expanded .hourly-row { display: flex; }
+.hourly-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  font-size: 27px;
+  color: var(--text-dim);
+}
+.hourly-item > * + * { margin-top: 16px; }
+.hourly-item .hi-time { font-weight: 500; }
+.hourly-item svg { width: 56px; height: 56px; }
+.hourly-item .hi-temp { color: var(--text); font-weight: 600; font-size: 32px; }
+
+.forecast-list {
+  display: none;
+  width: 100%;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+.forecast-list > * + * { margin-top: 22px; }
+#weather-section.expanded .forecast-list { display: flex; }
+/* Each day is its own rounded tappable card (not a thin-divider list row) so
+   there's real visual separation and a generous, unambiguous touch target —
+   a hairline border-bottom wasn't enough to tell adjacent rows apart at a
+   glance or to make each one feel individually selectable. */
+.forecast-list-row {
+  display: flex;
+  align-items: center;
+  padding: 40px 28px;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 32px;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.forecast-list-row > * + * { margin-left: 34px; }
+.forecast-list-row:active { background: rgba(255, 255, 255, 0.14); }
+.forecast-list-day { width: 120px; flex-shrink: 0; color: var(--text-dim); font-weight: 500; }
+.forecast-list-row svg { width: 44px; height: 44px; flex-shrink: 0; }
+.forecast-list-lo { width: 64px; text-align: right; color: var(--text-dim); flex-shrink: 0; }
+.forecast-list-bar {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.15);
+  position: relative;
+  overflow: hidden;
+}
+.forecast-list-bar-fill {
+  position: absolute;
+  top: 0; bottom: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #5AC8FA, #FFD60A);
+}
+.forecast-list-hi { width: 64px; flex-shrink: 0; font-weight: 600; text-align: right; }
+
+/* 2-wide grid of bigger cards (matching the macOS Weather reference)
+   instead of 4 narrow ones — a kitchen display gets read from across the
+   room, not held in a hand, so cards need to be legible at a distance. */
+/* Real spacer elements, not margin: margin between tiles here — in a plain
+   non-wrapping flex column nested inside the scrollable .weather-right —
+   still rendered as zero on-device despite the identical `> * + *` pattern
+   working correctly one level up (the home-screen .widget-stack). Rather
+   than keep guessing which margin/gap variant this WebKit will silently
+   drop next, a literal block element with an explicit height/width takes up
+   real space in ordinary document flow — there's no flex/grid feature left
+   here for the engine to selectively ignore. */
+.weather-details {
+  display: none;
+  width: 100%;
+  flex-shrink: 0;
+  align-items: flex-start;
+  margin: 12px 0;
+}
+#weather-section.expanded .weather-details { display: flex; }
+.wd-gap-h { flex-shrink: 0; width: 21px; }
+.wd-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.wd-gap-v { flex-shrink: 0; height: 24px; }
+/* macOS Weather-style modular cards: icon + label header, large value,
+   short descriptive sentence. Tappable tiles (data-metric) open the
+   swipeable hourly/10-day detail page; sunrise/sunset stay simple.
+   Flat px everywhere in this section, no clamp()/vw: confirmed on-device
+   (same as the clock, earlier in this project) that clamp() silently fails
+   here even though it renders fine in every headless/desktop test — this
+   iPad's screen size never changes anyway, so there was never a real need
+   for viewport-relative sizing on it. */
+.weather-detail-tile {
+  padding: 24px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: none;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+.weather-detail-tile > * + * { margin-top: 9px; }
+.weather-detail-tile.no-tap { cursor: default; }
+.wd-header {
+  display: flex;
+  align-items: center;
+  font-size: 22px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.wd-header > * + * { margin-left: 12px; }
+.wd-icon { display: inline-flex; color: var(--text-dim); }
+.wd-icon svg { width: 26px; height: 26px; display: block; }
+.wd-value { font-size: 58px; font-weight: 700; }
+.wd-desc { font-size: 23px; color: var(--text-dim); line-height: 1.4; }
+
+/* Swipeable per-metric detail page: hourly line chart + 10-day sparkline
+   list, matching the drill-down interaction in the Apple Weather app.
+   Flat px throughout (no clamp()/vw) — same confirmed rule as everywhere
+   else on this page. */
+.metric-detail {
+  display: none;
+  position: fixed;
+  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 65;
+  /* Fully opaque, not rgba(...,0.94): that 6% transparency was enough to let
+     the slideshow photo and the hourly-strip numbers bleed through visibly
+     behind the day-detail page's text and charts, reading as visual clutter
+     on a kitchen display read from across the room. */
+  background: #08080a;
+  padding: 64px;
+  box-sizing: border-box;
+  flex-direction: column;
+}
+.metric-detail.visible { display: flex; }
+.metric-detail-back {
+  position: absolute;
+  top: 28px;
+  left: 28px;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 2;
+}
+.metric-detail-content {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  max-width: 900px;
+  margin: 0 auto;
+  width: 100%;
+}
+.metric-detail-content > * + * { margin-top: 14px; }
+.metric-detail-header {
+  display: flex;
+  align-items: center;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  font-size: 18px;
+}
+.metric-detail-header > * + * { margin-left: 10px; }
+.metric-detail-header .wd-icon svg { width: 22px; height: 22px; }
+.metric-detail-value { font-size: 96px; font-weight: 700; }
+.metric-detail-desc { color: var(--text-dim); font-size: 20px; text-align: center; margin-top: -6px; }
+.metric-detail-chart-wrap { width: 100%; margin-top: 12px; }
+.md-chart svg { width: 100%; height: auto; display: block; }
+.md-hourly-axis {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+.md-daily-list { width: 100%; display: flex; flex-direction: column; margin-top: 24px; }
+.md-daily-row {
+  display: flex;
+  align-items: center;
+  padding: 10px 2px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 17px;
+}
+.md-daily-row > * + * { margin-left: 20px; }
+.md-daily-row:last-child { border-bottom: none; }
+.md-daily-day { width: 64px; flex-shrink: 0; color: var(--text-dim); font-weight: 500; }
+.md-daily-spark { flex: 1; min-width: 0; }
+.md-daily-spark svg { width: 100%; height: 24px; display: block; }
+.md-daily-range { width: 110px; flex-shrink: 0; text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.md-dots { display: flex; justify-content: center; padding-top: 16px; flex-shrink: 0; }
+.md-dots > * + * { margin-left: 8px; }
+.md-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
+.md-dot.active { background: var(--text); }
+
+/* Per-day "Conditions" page: close (X) instead of back (‹), and two
+   stacked chart sections (temperature, precipitation) instead of a single
+   centered value — so the content needs to be left-aligned and scrollable
+   rather than vertically centered like the single-metric page. */
+.day-detail .metric-detail-content {
+  justify-content: flex-start;
+  align-items: stretch;
+  overflow-y: auto;
+  padding-top: 64px;
+  -webkit-overflow-scrolling: touch;
+}
+.day-detail .metric-detail-content > * + * { margin-top: 44px; }
+.day-detail .metric-detail-header { justify-content: center; }
+.day-detail-close { font-size: 22px; }
+.day-detail-section { display: flex; flex-direction: column; }
+.day-detail-section > * + * { margin-top: 6px; }
+.day-detail-title { font-size: 24px; font-weight: 700; }
+.day-detail-sub { font-size: 17px; color: var(--text-dim); margin-bottom: 4px; }
+.day-detail-title-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.day-detail-title-row > * { margin: 2px 6px; }
+.day-detail-caption { font-size: 16px; color: var(--text-dim); margin-bottom: 4px; }
+.dd-toggle {
+  display: flex;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  padding: 3px;
+}
+.dd-toggle > * + * { margin-left: 2px; }
+.dd-toggle-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 7px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.dd-toggle-btn.active { background: rgba(255, 255, 255, 0.18); color: var(--text); }
+
+#calendar-section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#calendar-section .expand-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.agenda-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 14px;
+  flex-shrink: 0;
+}
+.agenda-list {
+  display: flex;
+  flex-direction: column;
+  /* Sized so weather + this + reminders all fit on screen at once without
+     the column around them needing to scroll (see .widget-stack) — this
+     card's own scroll is the only one doing anything now. */
+  max-height: 230px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  scrollbar-width: none;
+  /* Plain `overflow-y: auto` alone doesn't give you touch-drag scrolling on
+     this WebKit build — without this, a finger drag inside the box does
+     nothing at all (confirmed on-device: the list just visually clipped at
+     max-height with no way to reach the rest), it just silently clips
+     instead of scrolling. This is the standard fix for exactly that on
+     older iOS/WebKit; added to every scrollable region on this page. */
+  -webkit-overflow-scrolling: touch;
+  /* Explicit, standards-based (not a WebKit-specific hack): tells the
+     browser unambiguously that a vertical drag starting on this element is
+     a pan/scroll gesture, rather than leaving it to whatever heuristic
+     decides which ancestor handles an otherwise-ambiguous touch-move. */
+  touch-action: pan-y;
+  /* NOT translateZ(0)/isolation: a 3D transform on this ancestor was tried
+     here (misdiagnosing a camera-motion-blur photo as a real text-ghosting
+     bug) and it corrupted the -webkit-line-clamp title below instead —
+     every line rendered with its bottom half sliced off. Reverted; don't
+     reapply without on-device confirmation the ghosting is real first. */
+}
+.agenda-list > * + * { margin-top: 24px; }
+.agenda-list::-webkit-scrollbar { display: none; }
+/* The title's margin comes from the PRECEDING sibling's margin-bottom, not
+   a margin-top on .agenda-title-text itself — kept that way even after
+   dropping -webkit-line-clamp below, no reason to go looking for new margin
+   interactions on this element. */
+.agenda-row { display: flex; flex-direction: column; min-width: 0; }
+.agenda-row-top { display: flex; align-items: center; min-width: 0; margin-bottom: 6px; }
+.agenda-row-top > * + * { margin-left: 8px; }
+.agenda-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+/* A reminder merged into the agenda (one with a due date, same as Apple's
+   own Calendar app does) gets a hollow outline instead of a filled dot, so
+   it reads as "checkable" rather than "scheduled" at a glance. */
+.agenda-dot-reminder { background: transparent !important; border: 2px solid; box-sizing: border-box; }
+/* flex: 1 (not flex-shrink: 0 + margin-left: auto on the trash button) is
+   what pushes the trash icon to the row's far right — a `margin-left: auto`
+   on a flex child reintroduced a line-clamp corruption bug documented
+   elsewhere in this file, even though the margin wasn't anywhere near the
+   clamped title element itself. This WebKit build doesn't tolerate auto
+   margins in this flex row; growing this element instead avoids the whole
+   category of margin, not just this one case. */
+.agenda-when { color: var(--text-dim); font-size: 14px; font-variant-numeric: tabular-nums; flex: 1; }
+/* Plain truncated text (done in JS — see truncateTitle() in app.js), not
+   `-webkit-line-clamp` + `display: -webkit-box`: that combo is responsible
+   for every corrupted-title-text bug hit this session, in several different
+   and seemingly unrelated-looking forms (ghosted/overlapping characters,
+   the bottom half of each line sliced off, text split through the middle),
+   each appearing and disappearing across unrelated changes elsewhere on the
+   page. A plain block with already-short text needs no WebKit line-box
+   math at all, so none of those bugs have anywhere left to reappear. */
+.agenda-title-text {
+  font-weight: 500;
+  font-size: 19px;
+  line-height: 1.5;
+  overflow: hidden;
+  min-width: 0;
+}
+.agenda-empty { color: var(--text-dim); font-size: 16px; }
+
+.calendar-grid-view { display: none; width: 100%; height: 100%; max-width: 1400px; flex-direction: column; }
+#calendar-section.expanded .expand-content { align-items: stretch; }
+#calendar-section.expanded .agenda-title,
+#calendar-section.expanded .agenda-list { display: none; }
+#calendar-section.expanded .calendar-grid-view { display: flex; }
+
+.calendar-grid-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 28px;
+}
+.calendar-grid-header > * + * { margin-left: 40px; }
+.cal-month-label { font-size: 38px; font-weight: 600; min-width: 260px; text-align: center; }
+.cal-nav {
+  width: 48px; height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  color: var(--text);
+  font-size: 26px;
+  cursor: pointer;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  font-size: 16px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: center;
+  margin-bottom: 8px;
+  flex-shrink: 0;
+}
+
+/* The month grid keeps CSS Grid (for the equal 7-column layout) but, same as
+   everywhere else on this page, can't lean on grid `gap` for the spacing
+   between cells — each cell gets its own margin instead, applied uniformly
+   via nth-child so the right-edge column isn't pushed past the container. */
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  grid-auto-rows: 1fr;
+  flex: 1;
+  min-height: 0;
+}
+.cal-day {
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.03);
+  margin: 0 0 8px 8px;
+}
+.cal-day:nth-child(7n+1) { margin-left: 0; }
+.cal-day > * + * { margin-top: 4px; }
+.cal-day.empty { visibility: hidden; }
+.cal-day.today { background: rgba(90, 200, 250, 0.16); border-color: rgba(90, 200, 250, 0.4); }
+/* Days that already happened recede: greyed cell, faded (still readable) events. */
+.cal-day.past { background: rgba(255, 255, 255, 0.015); border-color: rgba(255, 255, 255, 0.05); }
+.cal-day.past > * { opacity: 0.4; }
+.cal-day.past .cal-day-num { text-decoration: line-through; text-decoration-thickness: 2px; }
+.cal-week-col.past { background: rgba(255, 255, 255, 0.015); }
+.cal-week-col.past > * { opacity: 0.4; }
+.cal-week-col.past .cal-week-num { text-decoration: line-through; text-decoration-thickness: 2px; }
+.cal-day-num { font-size: 20px; font-weight: 600; color: var(--text-dim); flex-shrink: 0; }
+.cal-day.today .cal-day-num { color: var(--text); }
+.cal-event {
+  font-size: 13px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(90, 200, 250, 0.35);
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.event-detail {
+  display: none;
+  position: fixed;
+  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 60;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.55);
+  padding: 24px;
+}
+.event-detail.visible { display: flex; }
+.event-detail-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 36px;
+  border-radius: var(--radius);
+  background: rgba(30, 30, 34, 0.75);
+  -webkit-backdrop-filter: blur(40px) saturate(180%);
+  backdrop-filter: blur(40px) saturate(180%);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+}
+.event-detail-dot { width: 12px; height: 12px; border-radius: 50%; margin-bottom: 12px; }
+.event-detail-title { font-size: 30px; font-weight: 600; margin-bottom: 10px; }
+.event-detail-time, .event-detail-location, .event-detail-calendar {
+  font-size: 17px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+.event-detail-close {
+  margin-top: 20px;
+  width: 100%;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cal-event-more { font-size: 12px; color: var(--text-dim); }
+
+#reminders-section {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+#reminders-section .expand-content { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.reminders-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  margin-bottom: 14px;
+  flex-shrink: 0;
+}
+.reminders-list {
+  display: flex;
+  flex-direction: column;
+  /* Sized so weather + Up Next + this all fit on screen at once without
+     the column around them needing to scroll (see .widget-stack). */
+  max-height: 230px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-width: 0;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  /* See .agenda-list above — the matching translateZ(0)/isolation fix
+     there turned out to corrupt -webkit-line-clamp text and was reverted;
+     never applied here either, for the same reason. */
+}
+.reminders-list > * + * { margin-top: 16px; }
+.reminders-list::-webkit-scrollbar { display: none; }
+.reminders-empty { color: var(--text-dim); font-size: 16px; }
+
+.reminders-full-view {
+  display: none;
+  width: 100%;
+  height: 100%;
+  max-width: 900px;
+  flex-direction: column;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+#reminders-section.expanded .reminders-title,
+#reminders-section.expanded .reminders-list { display: none; }
+#reminders-section.expanded .expand-content { align-items: stretch; }
+#reminders-section.expanded .reminders-full-view { display: flex; }
+
+.reminders-full-view > * + * { margin-top: 44px; }
+.reminder-list-block { display: flex; flex-direction: column; }
+.reminder-list-header { display: flex; align-items: center; font-size: 26px; font-weight: 700; }
+.reminder-list-header > * + * { margin-left: 12px; }
+.reminder-list-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
+.reminder-rows { display: flex; flex-direction: column; margin-top: 16px; }
+.reminder-rows > * + * { margin-top: 2px; }
+
+.reminder-row {
+  display: flex;
+  align-items: center;
+  padding: 14px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  min-width: 0;
+  transition: opacity 0.25s ease;
+}
+.reminder-row > * + * { margin-left: 16px; }
+.reminder-row.completing { opacity: 0; }
+.reminder-check {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  background: transparent;
+  flex-shrink: 0;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Full-page view: bigger checkbox with an invisible halo, so a fingertip near the circle
+   completes the item instead of landing on the title (which opens the edit keyboard). */
+#reminders-full-view .reminder-check { width: 34px; height: 34px; position: relative; }
+#reminders-full-view .reminder-check::after { content: ''; position: absolute; top: -14px; right: -14px; bottom: -14px; left: -14px; }
+#reminders-full-view .reminder-row { padding-top: 10px; padding-bottom: 10px; }
+/* Plain truncated text here too — see the comment on .agenda-title-text. */
+.reminder-row-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 19px;
+  cursor: text;
+  overflow: hidden;
+}
+.reminder-row-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 19px;
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--text);
+  font-family: inherit;
+  padding: 0;
+}
+.reminder-trash {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-dim);
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.reminder-trash svg { width: 14px; height: 14px; }
+
+.reminder-confirm-row {
+  display: flex;
+  align-items: center;
+  padding: 14px 4px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 17px;
+}
+.reminder-confirm-row > * + * { margin-left: 10px; }
+.reminder-confirm-text { flex: 1; color: var(--text-dim); }
+.reminder-confirm-btn {
+  padding: 8px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.reminder-confirm-btn-danger { background: rgba(255, 69, 58, 0.25); border-color: rgba(255, 69, 58, 0.4); }
+
+.reminder-add-row { display: flex; align-items: center; margin-top: 10px; }
+.reminder-add-input {
+  flex: 1;
+  min-width: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 17px;
+  font-family: inherit;
+}
+.reminder-add-input::placeholder { color: var(--text-dim); }
+
+/* The event-detail card has three mutually-exclusive states (view / edit /
+   confirm-delete), switched by a `data-mode` attribute on `#event-detail`
+   rather than three separate overlays — same card, same backdrop, so
+   switching states doesn't flash a different background through. */
+.event-detail-edit, .event-detail-confirm { display: none; }
+.event-detail.readonly .event-detail-actions { display: none; }
+.event-detail[data-mode="edit"] .event-detail-view,
+.event-detail[data-mode="confirm"] .event-detail-view { display: none; }
+.event-detail[data-mode="edit"] .event-detail-edit { display: flex; flex-direction: column; }
+.event-detail[data-mode="confirm"] .event-detail-confirm { display: block; }
+
+.event-detail-edit > * + * { margin-top: 12px; }
+.ed-input {
+  width: 100%;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 17px;
+  font-family: inherit;
+}
+.ed-input::placeholder { color: var(--text-dim); }
+.ed-field-label {
+  font-size: 13px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-top: 4px;
+}
+.ed-toggle { display: flex; background: rgba(255, 255, 255, 0.1); border-radius: 999px; padding: 3px; }
+.ed-toggle > * + * { margin-left: 2px; }
+.ed-toggle-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 7px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ed-toggle-btn.active { background: rgba(255, 255, 255, 0.18); color: var(--text); }
+
+.event-detail-recurring-note {
+  display: none;
+  font-size: 14px;
+  color: var(--text-dim);
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.event-detail-recurring-note.visible { display: block; }
+
+.event-detail-actions { display: flex; margin-top: 20px; }
+.event-detail-actions > * + * { margin-left: 10px; }
+.event-detail-btn {
+  flex: 1;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.event-detail-btn-primary { background: rgba(90, 200, 250, 0.35); border-color: rgba(90, 200, 250, 0.5); }
+.event-detail-btn-danger { background: rgba(255, 69, 58, 0.25); border-color: rgba(255, 69, 58, 0.4); }
+.event-detail-confirm-text { font-size: 19px; font-weight: 500; text-align: center; }
+
+/* A fixed, always-visible trash icon (not a hidden swipe-to-reveal) — this
+   kiosk has no mouse/hover and swipe-reveal gestures are easy to trigger by
+   accident while scrolling a touch list, so the delete affordance just sits
+   in view like the rest of this app's controls. */
+.agenda-row { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.agenda-trash {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-dim);
+  border: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.agenda-trash svg { width: 14px; height: 14px; }
+
+.debug-status {
+  position: fixed;
+  z-index: 3;
+  bottom: 10px;
+  left: 14px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.4);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+body[data-expanded] .debug-status { opacity: 0; }
+
+@media (orientation: portrait) {
+  :root { --panel-width: 440px; }
+  .widget-stack { top: auto; bottom: 40px; right: 50%; transform: translateX(50%); }
+  #clock-overlay:not(.expanded) { top: 45px; }
+}
+
+/* Keep the right-hand column inside the screen (added 2026-12-07, v96).
+   The column used to be sized purely by its content (top: 60px, no bottom
+   bound), so a long Groceries/To Do list pushed that card past the bottom
+   edge. It's now capped at the viewport height (60px top + 20px bottom).
+   Weather keeps its natural size; Up Next and Groceries/To Do share the rest
+   and each shrinks only down to a floor that still shows its title and at
+   least one row — their own lists (already separate touch-scroll
+   containers) scroll inside the card. The v95 version let only the
+   Groceries/To Do card shrink, with no floor, so on Safari's shorter
+   visible height (~900px with the tab bar) its list collapsed to nothing.
+   The column itself still never scrolls (see the .widget-stack note). */
+.widget-stack { max-height: calc(100vh - 80px); }
+#weather-section { flex-shrink: 0; }
+#calendar-section:not(.expanded),
+#reminders-section:not(.expanded) { flex: 0 1 auto; min-height: 0; }
+#calendar-section:not(.expanded) .expand-content,
+#reminders-section:not(.expanded) .expand-content { min-height: 0; }
+#calendar-section:not(.expanded) .agenda-list { flex: 1 1 auto; min-height: 100px; }
+#reminders-section:not(.expanded) .reminders-list { flex: 1 1 auto; min-height: 100px; }
+
+/* A reminder with no title text (they exist in iCloud — e.g. an empty
+   Groceries row) is labelled instead of rendering as a blank row. */
+.reminder-row-title.untitled { color: var(--text-dim); font-style: italic; }
+
+/* Weather card: top/bottom padding is half the normal card padding
+   (32px -> 16px); horizontal padding unchanged. */
+#weather-section:not(.expanded) { padding-top: 16px; padding-bottom: 16px; }
+
+/* v99: tighter vertical spacing in Up Next and Groceries/To Do (Will asked
+   for half the space between lines). Font sizes are unchanged; the trash
+   and check buttons keep their size but no longer push rows apart. */
+.agenda-title, .reminders-title { margin-bottom: 7px; }
+.agenda-list > * + * { margin-top: 12px; }
+.agenda-row-top { margin-bottom: 2px; }
+.agenda-title-text { line-height: 1.25; }
+.agenda-trash { margin-top: -5px; margin-bottom: -5px; }
+.reminders-list > * + * { margin-top: 0; }
+.reminders-list .reminder-row { padding-top: 7px; padding-bottom: 7px; }
+
+/* When a compact list has more below than fits, fade its last ~36px instead
+   of slicing an entry in half; the class is toggled from app.js
+   (updateListFade) on render and scroll, so the fade disappears once the
+   list is scrolled to the end. */
+.agenda-list.has-more,
+.reminders-list.has-more {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 36px), transparent 100%);
+}
+.reminder-list-empty { padding: 7px 4px; }
+
+/* v101: right column starts 30px from the top of the screen (was 60px);
+   the height cap keeps the same 20px bottom margin. Portrait keeps its own
+   bottom-anchored placement from the media query above. */
+@media (orientation: landscape) {
+  .widget-stack { top: 30px; max-height: calc(100vh - 50px); }
+}
+
+/* v108: month grid loads each month on demand */
+.cal-month-status { min-height: 20px; margin: -4px 0 6px; text-align: center; font-size: 15px; color: rgba(255,255,255,0.65); }
+.cal-month-status.error { color: #FFB86B; }
+.cal-nav:disabled { opacity: 0.25; }
+
+/* v108: Liquid Glass fullscreen screens (calendar, weather, reminders).
+   The fullscreen layer itself is the ONE backdrop-filter: it blurs the
+   current photo behind a light tint. Everything inside (day cells, forecast
+   rows, detail tiles, buttons) is a translucent "glass" fill with an edge
+   highlight but no blur of its own — nested backdrop-filters would stack
+   blurs and cost the old iPad far more. No border-radius on the full-screen
+   layer (avoids WebKit's full-viewport backdrop + radius "ghost edge" bug). */
+.widget.expandable.expanded {
+  border-radius: 0;
+  border: 0;
+  background: rgba(12, 14, 20, 0.34);
+  -webkit-backdrop-filter: blur(48px) saturate(165%);
+  backdrop-filter: blur(48px) saturate(165%);
+  box-shadow: none;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+}
+/* Shared glass-panel look for the panels inside a fullscreen screen. */
+.expanded .cal-day,
+.expanded .forecast-list-row,
+.expanded .weather-detail-tile,
+.expanded .reminder-list-block {
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 6px 18px rgba(0, 0, 0, 0.16);
+}
+.expanded .cal-day.today {
+  background: rgba(90, 200, 250, 0.24);
+  border-color: rgba(140, 220, 255, 0.55);
+}
+.expanded .cal-event { text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
+.expanded .forecast-list-row:active,
+.expanded .weather-detail-tile:active { background: rgba(255, 255, 255, 0.22); }
+.expanded .reminder-list-block { border-radius: 26px; padding: 24px 28px; }
+/* Buttons inside the fullscreen layer: glass fill only, no second blur. */
+.expanded .cal-nav,
+.expanded .back-btn {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 14px rgba(0, 0, 0, 0.2);
+}
+.expanded .hourly-row { border-bottom-color: rgba(255, 255, 255, 0.22); }
+.expanded .cal-day-num,
+.expanded .forecast-list-day,
+.expanded .forecast-list-lo,
+.expanded .calendar-weekdays,
+.expanded .hourly-item,
+.expanded .wd-desc { color: rgba(255, 255, 255, 0.82); }
+/* v108: portrait fullscreen weather — the 480px left rail + 100px gap left
+   the forecast column only ~300px wide on a 1024px-wide screen. Stack it:
+   current conditions on top, the scrolling column below at full width. */
+@media (orientation: portrait) {
+  #weather-section.expanded .expand-content { flex-direction: column; padding: 80px 56px 48px; }
+  #weather-section.expanded .expand-content > * + * { margin-left: 0; margin-top: 36px; }
+  #weather-section.expanded .weather-left { width: 100%; padding-top: 0; }
+  #weather-section.expanded .weather-right { flex: 1 1 auto; width: 100%; }
+}
+
+/* v108: cards restyled to match an iOS lock-screen notification — very clear,
+   light glass. Modest blur so the photo reads through, saturate + a slight
+   brightness lift, a very light white fill (never grey/black), a crisp bright
+   edge (stronger on top) and a soft shadow. --card-dim is a small dark wash
+   app.js adds only when the photo behind the cards is very bright, so white
+   text stays readable; it is 0 on normal and dark photos. If backdrop-filter
+   isn't supported the fill is still light, not dark. */
+:root { --card-dim: 0; }
+.widget {
+  background:
+    linear-gradient(rgba(0, 0, 0, var(--card-dim)), rgba(0, 0, 0, var(--card-dim))),
+    rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(14px) saturate(180%) brightness(1.08);
+  backdrop-filter: blur(14px) saturate(180%) brightness(1.08);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-top-color: rgba(255, 255, 255, 0.55);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    0 8px 28px rgba(0, 0, 0, 0.22);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55), 0 0 1px rgba(0, 0, 0, 0.35);
+}
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .widget { background: linear-gradient(rgba(0, 0, 0, var(--card-dim)), rgba(0, 0, 0, var(--card-dim))), rgba(255, 255, 255, 0.24); }
+}
+/* Fullscreen screens: same light glass language, blurred harder (it is the
+   whole screen) with a small tint that also follows --card-dim. */
+.widget.expandable.expanded {
+  background:
+    linear-gradient(rgba(0, 0, 0, var(--card-dim)), rgba(0, 0, 0, var(--card-dim))),
+    linear-gradient(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.22)),
+    rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.04);
+  backdrop-filter: blur(40px) saturate(180%) brightness(1.04);
+  border: 0;
+  box-shadow: none;
+}
+
+/* v111: round glass buttons are true circles on every WebKit: fixed equal
+   width/height with min/max pinned, no padding, no flex stretch, centered
+   SVG icons (text glyphs like ‹ sit off-centre and can widen the box). */
+.round-btn,
+.expanded .round-btn {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 52px; height: 52px;
+  min-width: 52px; min-height: 52px;
+  max-width: 52px; max-height: 52px;
+  flex: 0 0 52px;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  margin: 0;
+  border-radius: 50%;
+  line-height: 1;
+  font-size: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-top-color: rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 4px 14px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.round-btn svg { display: block; width: 22px; height: 22px; flex: 0 0 auto; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4)); }
+.round-btn:active { background: rgba(255, 255, 255, 0.3); }
+.round-btn:disabled { opacity: 0.3; }
+.back-btn.round-btn { display: none; }
+.expandable.expanded .back-btn.round-btn { display: inline-flex; }
+.metric-detail-back.round-btn { display: inline-flex; }
+
+/* Calendar header: [Day|Week|Month]   ‹ Title ›   [+], all vertically
+   centred; the two sides share the leftover width equally so the title
+   group sits in the true middle. */
+.calendar-grid-header { display: flex; align-items: center; justify-content: space-between; margin: 0 0 20px; padding-left: 72px; }
+.calendar-grid-header > * + * { margin-left: 0; }
+.cal-header-side { flex: 1 1 0; display: flex; align-items: center; min-width: 0; }
+.cal-header-right { justify-content: flex-end; }
+.cal-header-center { flex: 0 0 auto; display: flex; align-items: center; }
+.cal-header-center > * + * { margin-left: 22px; }
+.cal-month-label { font-size: 34px; font-weight: 600; min-width: 330px; text-align: center; white-space: nowrap; }
+.cal-segmented {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.cal-seg {
+  -webkit-appearance: none; appearance: none;
+  border: 0; margin: 0;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  text-shadow: inherit;
+}
+.cal-seg.active { background: rgba(255, 255, 255, 0.9); color: #111; text-shadow: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+
+/* Views: only the chosen one shows. */
+.cal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.cal-week, .cal-dayview { display: none; }
+.calendar-grid-view[data-view="week"] .calendar-grid,
+.calendar-grid-view[data-view="day"] .calendar-grid,
+.calendar-grid-view[data-view="week"] .calendar-weekdays,
+.calendar-grid-view[data-view="day"] .calendar-weekdays { display: none; }
+.calendar-grid-view[data-view="week"] .cal-week { display: flex; flex: 1; min-height: 0; }
+.calendar-grid-view[data-view="day"] .cal-dayview { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+
+/* Week: 7 glass columns (margins, not gap — old WebKit). */
+.cal-week-col {
+  flex: 1 1 0; min-width: 0;
+  display: flex; flex-direction: column;
+  margin-left: 8px;
+  border-radius: 16px;
+  padding: 10px 8px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+.cal-week-col:first-child { margin-left: 0; }
+.cal-week-col.today { background: rgba(90, 200, 250, 0.24); border-color: rgba(140, 220, 255, 0.55); }
+.cal-week-head { display: flex; flex-direction: column; align-items: center; padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, 0.18); cursor: pointer; }
+.cal-week-dow { font-size: 14px; text-transform: uppercase; letter-spacing: 0.05em; color: rgba(255, 255, 255, 0.8); }
+.cal-week-num { font-size: 28px; font-weight: 700; margin-top: 2px; }
+.cal-week-list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; }
+.cal-week-list > * + * { margin-top: 6px; }
+.cal-week-list .cal-event { white-space: normal; font-size: 14px; padding: 5px 7px; line-height: 1.25; }
+.cal-week-list .cal-event.all-day { font-weight: 600; }
+.cal-week-empty { text-align: center; color: rgba(255, 255, 255, 0.45); font-size: 16px; }
+
+/* Day: a list of the day's events as glass rows. */
+.cal-dayview { max-width: 900px; width: 100%; margin: 0 auto; }
+.cal-dayview > * + * { margin-top: 12px; }
+.cal-dayview-row {
+  display: flex; align-items: stretch;
+  padding: 18px 22px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  cursor: pointer;
+}
+.cal-dayview-bar { width: 6px; border-radius: 3px; flex-shrink: 0; margin-right: 18px; }
+.cal-dayview-title { font-size: 26px; font-weight: 600; }
+.cal-dayview-time { font-size: 18px; color: rgba(255, 255, 255, 0.8); margin-top: 6px; }
+.cal-dayview-empty { text-align: center; font-size: 24px; color: rgba(255, 255, 255, 0.7); margin-top: 80px; }
+.cal-day { cursor: pointer; }
+
+@media (orientation: portrait) {
+  .calendar-grid-header { flex-wrap: wrap; padding-left: 64px; }
+  .cal-month-label { min-width: 0; font-size: 28px; }
+  .cal-header-center > * + * { margin-left: 14px; }
+  .cal-seg { padding: 9px 13px; font-size: 15px; }
+  .cal-week-list .cal-event { font-size: 12px; padding: 4px 5px; }
+  .cal-week-num { font-size: 22px; }
+}
+
+/* v111: clock as Liquid Glass again. Its old fill (72% white with the text
+   shadow showing through the transparent glyphs) read as glass only over the
+   black matte bars; over the new photo-coloured matte it looked flat white.
+   Now: a translucent fill that lets the photo tint through (brighter at the
+   top like a light catch), a crisp bright glass edge (see below), and a
+   soft drop shadow on the glyph shape (filter, so it never muddies the
+   fill). Fallback without background-clip:text: plain white with a shadow. */
+.time {
+  background: linear-gradient(180deg,
+    rgba(255, 255, 255, 0.62) 0%,
+    rgba(255, 255, 255, 0.34) 48%,
+    rgba(255, 255, 255, 0.26) 70%,
+    rgba(255, 255, 255, 0.44) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  /* v114: the bright glass edge comes from tight white drop-shadows of the
+     glyph shape (outside edges only), NOT -webkit-text-stroke, which also
+     stroked the overlapping contours inside the system font's "2" and drew
+     a stray loop there on the iPad. */
+  -webkit-filter: drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.55)) drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.75)) drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28));
+  filter: drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.55)) drop-shadow(0 0 0.8px rgba(255, 255, 255, 0.75)) drop-shadow(0 6px 18px rgba(0, 0, 0, 0.28));
+}
+.date {
+  color: rgba(255, 255, 255, 0.82);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 2px 12px rgba(0, 0, 0, 0.35);
+}
+@supports not ((-webkit-background-clip: text) or (background-clip: text)) {
+  .time { color: #fff; -webkit-text-fill-color: #fff; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.45); }
+}
+
+/* v113: videos from the album. The poster frame shows on the normal photo
+   layer (matte, card dimming and crossfade all work as for a photo); the
+   video plays on top of it in the same contain-fitted box. Its letterbox
+   areas are transparent, so the matte stays visible around it. */
+.video-layer {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 0.8s ease;
+  pointer-events: none;
+  z-index: 0;
+}
+.video-layer.visible { opacity: 1; }
+body.night .video-layer { filter: brightness(0.75) saturate(0.9); }
+/* Sound toggle: only while a video plays, bottom-left, above the photo
+   tap area; hidden behind any fullscreen card (but kept in fullscreen photo). */
+.video-sound { position: fixed; left: 28px; bottom: 44px; z-index: 6; display: none; }
+body.video-playing .video-sound { display: inline-flex; }
+body.video-playing[data-expanded]:not([data-expanded="photo"]) .video-sound { display: none; }
+.video-sound .snd-on { display: none; }
+.video-sound.unmuted .snd-on { display: block; }
+.video-sound.unmuted .snd-off { display: none; }
+
+/* v114: Liquid Glass for the remaining screens — the weather detail pages
+   (metric pages and the per-day conditions pages), the event detail / add /
+   edit / delete-confirm modal, and their controls. One blur per screen: the
+   detail pages open from fullscreen weather and reuse that layer's blurred
+   photo (its own content is hidden meanwhile); if one is ever open without
+   it, the page blurs the photo itself. */
+.metric-detail {
+  background: transparent;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+body.detail-open #weather-section.expanded > .expand-content,
+body.detail-open #weather-section.expanded > .back-btn { visibility: hidden; }
+body.detail-open:not([data-expanded="weather"]) .metric-detail.visible {
+  background: linear-gradient(rgba(0, 0, 0, 0.22), rgba(0, 0, 0, 0.22)), rgba(255, 255, 255, 0.06);
+  -webkit-backdrop-filter: blur(40px) saturate(180%) brightness(1.04);
+  backdrop-filter: blur(40px) saturate(180%) brightness(1.04);
+}
+/* Glass panels: each chart / list in a light panel with its heading. */
+.metric-detail .metric-detail-chart-wrap,
+.metric-detail .md-daily-list,
+.day-detail .day-detail-section {
+  box-sizing: border-box;
+  padding: 20px 26px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  border-top-color: rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+.day-detail .day-detail-section .metric-detail-chart-wrap { padding: 0; background: none; border: 0; box-shadow: none; border-radius: 0; margin-top: 4px; }
+.day-detail .metric-detail-content > * + * { margin-top: 22px; }
+.md-daily-row { border-bottom-color: rgba(255, 255, 255, 0.16); }
+.metric-detail .metric-detail-desc,
+.metric-detail .day-detail-sub,
+.metric-detail .day-detail-caption,
+.metric-detail .md-daily-day,
+.metric-detail .md-daily-range,
+.metric-detail .md-hourly-axis { color: rgba(255, 255, 255, 0.85); }
+/* Segmented toggles (Actual / Feels Like; event Timed / All day) match the
+   calendar's Day / Week / Month control. */
+.dd-toggle, .ed-toggle {
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+.dd-toggle-btn, .ed-toggle-btn {
+  -webkit-appearance: none; appearance: none;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.88);
+  font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1;
+  padding: 9px 18px;
+  text-shadow: inherit;
+}
+.dd-toggle-btn.active, .ed-toggle-btn.active { background: rgba(255, 255, 255, 0.95); color: #000; -webkit-text-fill-color: #000; opacity: 1; text-shadow: none; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
+/* Page dots: glass beads, the current one solid white. */
+.md-dot { width: 9px; height: 9px; box-sizing: border-box; background: rgba(255, 255, 255, 0.28); border: 1px solid rgba(255, 255, 255, 0.5); }
+.md-dot.active { background: #fff; border-color: #fff; box-shadow: 0 0 6px rgba(255, 255, 255, 0.6); }
+.metric-detail .round-btn { position: absolute; top: 28px; left: 28px; z-index: 2; }
+
+/* Event detail / add / edit / delete confirm: a light glass card over a
+   gentle dim (the card is the one blurred layer). */
+.event-detail { background: rgba(0, 0, 0, 0.28); }
+.event-detail-card {
+  background: linear-gradient(rgba(0, 0, 0, 0.14), rgba(0, 0, 0, 0.14)), rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(30px) saturate(180%) brightness(1.05);
+  backdrop-filter: blur(30px) saturate(180%) brightness(1.05);
+  border: 1px solid rgba(255, 255, 255, 0.38);
+  border-top-color: rgba(255, 255, 255, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 16px 44px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.5);
+}
+.event-detail-time, .event-detail-location, .event-detail-calendar, .ed-field-label, .event-detail-confirm-text { color: rgba(255, 255, 255, 0.86); }
+.event-detail-btn, .event-detail-close, .reminder-confirm-btn {
+  -webkit-appearance: none; appearance: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-top-color: rgba(255, 255, 255, 0.5);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  color: #fff;
+  font-family: inherit;
+  text-shadow: inherit;
+}
+.event-detail-btn:active, .event-detail-close:active, .reminder-confirm-btn:active { background: rgba(255, 255, 255, 0.3); }
+.event-detail-btn-primary { background: rgba(90, 200, 250, 0.42); border-color: rgba(140, 220, 255, 0.65); }
+.event-detail-btn-danger, .reminder-confirm-btn-danger { background: rgba(255, 69, 58, 0.4); border-color: rgba(255, 130, 120, 0.6); }
+.ed-input, .reminder-add-input {
+  -webkit-appearance: none; appearance: none;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+  color: #fff;
+}
+.ed-input::placeholder, .reminder-add-input::placeholder { color: rgba(255, 255, 255, 0.7); }
+.event-detail-recurring-note { background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 14px; color: rgba(255, 255, 255, 0.88); }
+.reminders-empty, .agenda-empty, .cal-dayview-empty, .cal-week-empty { color: rgba(255, 255, 255, 0.85); text-shadow: 0 1px 6px rgba(0, 0, 0, 0.45); }
+
+/* v114: detail pages scroll vertically (long 10-day lists no longer run off
+   the bottom); paging between tiles is horizontal swipes only (app.js).
+   The scroll area is the full-width content box; flexible spacers above and
+   below centre short pages and collapse when a page overflows. */
+.metric-detail { padding: 0; }
+.metric-detail .metric-detail-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  box-sizing: border-box;
+  padding: 92px calc(50% - 450px) 24px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  justify-content: flex-start;
+}
+@media (max-width: 1000px) { .metric-detail .metric-detail-content { padding-left: 44px; padding-right: 44px; } }
+.metric-detail .metric-detail-content::before,
+.metric-detail .metric-detail-content::after { content: ''; flex: 1 0 0px; }
+.metric-detail .md-dots { padding-bottom: 22px; }
+.md-daily-range { width: 130px; white-space: nowrap; }

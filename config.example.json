@@ -1,0 +1,57 @@
+{
+  "port": 8080,
+  "location": {
+    "lat": null,
+    "lon": null,
+    "label": "Your City, ST"
+  },
+  "icloudCalendars": [
+    {
+      "name": "Family",
+      "username": "you@icloud.com",
+      "appSpecificPassword": "xxxx-xxxx-xxxx-xxxx",
+      "color": "#5AC8FA",
+      "writeCalendar": "Family",
+      "calendarNames": [
+        "Family"
+      ]
+    }
+  ],
+  "calendarLookAheadDays": 21,
+  "icloudReminders": {
+    "listNames": [
+      "Groceries",
+      "To Do"
+    ],
+    "listColors": {
+      "Groceries": "#34C759",
+      "To Do": "#FF9F0A"
+    },
+    "cardLists": [
+      "Groceries"
+    ],
+    "fullViewLists": [
+      "Groceries"
+    ]
+  },
+  "eventColorRules": [
+    {
+      "match": "birthday",
+      "color": "#BF5AF2"
+    }
+  ],
+  "usHolidays": {
+    "enabled": false,
+    "color": "#FF453A",
+    "observances": false
+  },
+  "sharedAlbumToken": "PASTE-YOUR-PUBLIC-WEBSITE-LINK-HERE",
+  "refresh": {
+    "weatherMinutes": 20,
+    "calendarMinutes": 10,
+    "calendarCheckSeconds": 15,
+    "remindersMinutes": 2,
+    "photosMinutes": 20
+  },
+  "photoDisplaySeconds": 25
+}

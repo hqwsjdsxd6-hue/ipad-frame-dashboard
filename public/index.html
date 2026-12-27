@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Home</title>
+<link rel="stylesheet" href="style.css?v=122">
+</head>
+<body>
+  <img id="bg-a" class="bg-layer" alt="">
+  <img id="bg-b" class="bg-layer" alt="">
+  <video id="bg-video" class="video-layer" muted playsinline webkit-playsinline preload="auto"></video>
+  <div class="vignette"></div>
+  <div id="refresh-indicator" class="refresh-indicator">
+    <svg viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v5h-5"/></svg>
+  </div>
+  <div id="pull-zone" class="pull-zone"></div>
+  <div id="photo-tap-zone" class="expandable" data-expand="photo">
+    <button class="back-btn round-btn" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  </div>
+  <div id="expand-backdrop" class="expand-backdrop"></div>
+
+  <div id="clock-overlay" class="clock-overlay expandable" data-expand="clock">
+    <button class="back-btn round-btn" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="expand-content">
+      <div id="date" class="date">Loading…</div>
+      <div id="time" class="time">--:--</div>
+    </div>
+  </div>
+
+  <div class="widget-stack">
+    <section id="weather-section" class="widget expandable" data-expand="weather">
+      <button class="back-btn round-btn" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="expand-content">
+        <div class="weather-left">
+          <div class="weather-current">
+            <div class="weather-icon" id="weather-icon"></div>
+            <div class="weather-main">
+              <div id="weather-temp" class="weather-temp">--°</div>
+              <div id="weather-desc" class="weather-desc">—</div>
+              <div id="weather-range" class="weather-range">H: -- L: --</div>
+              <div id="weather-feelslike" class="weather-feelslike">Feels like --°</div>
+            </div>
+          </div>
+          <div id="forecast-row" class="forecast-row"></div>
+        </div>
+        <div class="weather-right">
+          <div id="hourly-row" class="hourly-row"></div>
+          <div id="forecast-list" class="forecast-list"></div>
+          <div id="weather-details" class="weather-details">
+            <div class="wd-col">
+              <div class="weather-detail-tile" data-metric="humidity">
+                <div class="wd-header"><span class="wd-icon" id="wdi-humidity"></span><span>Humidity</span></div>
+                <div class="wd-value" id="wd-humidity">--%</div>
+                <div class="wd-desc" id="wdd-humidity"></div>
+              </div>
+              <div class="wd-gap-v"></div>
+              <div class="weather-detail-tile" data-metric="uv">
+                <div class="wd-header"><span class="wd-icon" id="wdi-uv"></span><span>UV Index</span></div>
+                <div class="wd-value" id="wd-uv">--</div>
+                <div class="wd-desc" id="wdd-uv"></div>
+              </div>
+              <div class="wd-gap-v"></div>
+              <div class="weather-detail-tile" data-metric="visibility">
+                <div class="wd-header"><span class="wd-icon" id="wdi-visibility"></span><span>Visibility</span></div>
+                <div class="wd-value" id="wd-visibility">-- mi</div>
+                <div class="wd-desc" id="wdd-visibility"></div>
+              </div>
+              <div class="wd-gap-v"></div>
+              <div class="weather-detail-tile no-tap">
+                <div class="wd-header"><span class="wd-icon" id="wdi-sunrise"></span><span>Sunrise</span></div>
+                <div class="wd-value" id="wd-sunrise">--:--</div>
+              </div>
+            </div>
+            <div class="wd-gap-h"></div>
+            <div class="wd-col">
+              <div class="weather-detail-tile" data-metric="wind">
+                <div class="wd-header"><span class="wd-icon" id="wdi-wind"></span><span>Wind</span></div>
+                <div class="wd-value" id="wd-wind">-- mph</div>
+                <div class="wd-desc" id="wdd-wind"></div>
+              </div>
+              <div class="wd-gap-v"></div>
+              <div class="weather-detail-tile" data-metric="precip">
+                <div class="wd-header"><span class="wd-icon" id="wdi-precip"></span><span>Chance of Rain</span></div>
+                <div class="wd-value" id="wd-precip">--%</div>
+                <div class="wd-desc" id="wdd-precip"></div>
+              </div>
+              <div class="wd-gap-v"></div>
+              <div class="weather-detail-tile" data-metric="pressure">
+                <div class="wd-header"><span class="wd-icon" id="wdi-pressure"></span><span>Pressure</span></div>
+                <div class="wd-value" id="wd-pressure">-- in</div>
+                <div class="wd-desc" id="wdd-pressure"></div>
+              </div>
+              <div class="wd-gap-v"></div>
+              <div class="weather-detail-tile no-tap">
+                <div class="wd-header"><span class="wd-icon" id="wdi-sunset"></span><span>Sunset</span></div>
+                <div class="wd-value" id="wd-sunset">--:--</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="calendar-section" class="widget expandable" data-expand="calendar">
+      <button class="back-btn round-btn" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="expand-content">
+        <div class="agenda-title">Up Next</div>
+        <div id="agenda-list" class="agenda-list"></div>
+        <div id="calendar-grid-view" class="calendar-grid-view">
+          <div class="calendar-grid-header">
+            <div class="cal-header-side cal-header-left">
+              <div id="cal-view-toggle" class="cal-segmented" role="tablist">
+                <button class="cal-seg" data-view="day">Day</button><button class="cal-seg" data-view="week">Week</button><button class="cal-seg active" data-view="month">Month</button>
+              </div>
+            </div>
+            <div class="cal-header-center">
+              <button id="cal-prev" class="cal-nav round-btn" aria-label="Previous"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+              <div id="cal-month-label" class="cal-month-label">—</div>
+              <button id="cal-next" class="cal-nav round-btn" aria-label="Next"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            </div>
+            <div class="cal-header-side cal-header-right">
+              <button id="cal-add" class="cal-nav round-btn" aria-label="Add event"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+            </div>
+          </div>
+          <div id="cal-month-status" class="cal-month-status"></div>
+          <div class="calendar-weekdays">
+            <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+          </div>
+          <div id="cal-body" class="cal-body">
+            <div id="calendar-grid" class="calendar-grid"></div>
+            <div id="cal-week" class="cal-week"></div>
+            <div id="cal-dayview" class="cal-dayview"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="reminders-section" class="widget expandable" data-expand="reminders">
+      <button class="back-btn round-btn" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="expand-content">
+        <div class="reminders-title">Groceries</div>
+        <div id="reminders-preview-list" class="reminders-list"></div>
+        <div id="reminders-full-view" class="reminders-full-view"></div>
+      </div>
+    </section>
+  </div>
+
+  <div id="event-detail" class="event-detail" data-mode="view">
+    <div class="event-detail-card">
+      <div class="event-detail-view">
+        <div class="event-detail-dot" id="ed-dot"></div>
+        <div class="event-detail-title" id="ed-title"></div>
+        <div class="event-detail-time" id="ed-time"></div>
+        <div class="event-detail-location" id="ed-location"></div>
+        <div class="event-detail-calendar" id="ed-calendar"></div>
+        <div class="event-detail-recurring-note" id="ed-recurring-note">Repeating event — changes apply to the whole series</div>
+        <div class="event-detail-actions">
+          <button class="event-detail-btn" id="ed-edit-btn">Edit</button>
+          <button class="event-detail-btn event-detail-btn-danger" id="ed-delete-btn">Delete</button>
+        </div>
+        <button class="event-detail-close" id="ed-close">Close</button>
+      </div>
+      <div class="event-detail-edit">
+        <input class="ed-input" id="ed-input-title" type="text" placeholder="Title">
+        <div class="ed-toggle" id="ed-allday-toggle">
+          <button class="ed-toggle-btn active" data-allday="0">Timed</button>
+          <button class="ed-toggle-btn" data-allday="1">All day</button>
+        </div>
+        <div class="ed-field-label">Starts</div>
+        <input class="ed-input" id="ed-input-start" type="datetime-local">
+        <div class="ed-field-label">Ends</div>
+        <input class="ed-input" id="ed-input-end" type="datetime-local">
+        <input class="ed-input" id="ed-input-location" type="text" placeholder="Location">
+        <div class="event-detail-recurring-note" id="ed-edit-recurring-note">Repeating event — changes apply to the whole series</div>
+        <div class="event-detail-actions">
+          <button class="event-detail-btn" id="ed-cancel-btn">Cancel</button>
+          <button class="event-detail-btn event-detail-btn-primary" id="ed-save-btn">Save</button>
+        </div>
+      </div>
+      <div class="event-detail-confirm">
+        <div class="event-detail-confirm-text" id="ed-confirm-text">Delete this event?</div>
+        <div class="event-detail-recurring-note" id="ed-confirm-recurring-note">This removes every occurrence of this repeating event.</div>
+        <div class="event-detail-actions">
+          <button class="event-detail-btn" id="ed-confirm-no">Cancel</button>
+          <button class="event-detail-btn event-detail-btn-danger" id="ed-confirm-yes">Delete</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="metric-detail" class="metric-detail">
+    <button class="metric-detail-back round-btn" id="md-back" aria-label="Back"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+    <div class="metric-detail-content">
+      <div class="metric-detail-header">
+        <span class="wd-icon" id="md-icon"></span>
+        <span id="md-label">Humidity</span>
+      </div>
+      <div class="metric-detail-value" id="md-value">--</div>
+      <div class="metric-detail-desc" id="md-desc"></div>
+      <div class="metric-detail-chart-wrap">
+        <div class="md-chart" id="md-chart"></div>
+        <div class="md-hourly-axis" id="md-hourly-axis"></div>
+      </div>
+      <div class="md-daily-list" id="md-daily-list"></div>
+    </div>
+    <div class="md-dots" id="md-dots"></div>
+  </div>
+
+  <div id="day-detail" class="metric-detail day-detail">
+    <button class="metric-detail-back day-detail-close round-btn" id="dd-close" aria-label="Close"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg></button>
+    <div class="metric-detail-content">
+      <div class="metric-detail-header">
+        <span class="wd-icon" id="dd-icon"></span>
+        <span id="dd-label">Conditions</span>
+      </div>
+      <div class="day-detail-section">
+        <div class="day-detail-title-row">
+          <div class="day-detail-title">Temperature</div>
+          <div class="dd-toggle" id="dd-temp-toggle">
+            <button class="dd-toggle-btn active" data-mode="actual">Actual</button>
+            <button class="dd-toggle-btn" data-mode="feels">Feels Like</button>
+          </div>
+        </div>
+        <div class="day-detail-caption" id="dd-temp-caption">The actual temperature.</div>
+        <div class="day-detail-sub" id="dd-temp-sub"></div>
+        <div class="metric-detail-chart-wrap">
+          <div class="md-chart" id="dd-temp-chart"></div>
+          <div class="md-hourly-axis" id="dd-temp-axis"></div>
+        </div>
+      </div>
+      <div class="day-detail-section">
+        <div class="day-detail-title">Chance of Precipitation</div>
+        <div class="day-detail-sub" id="dd-precip-sub"></div>
+        <div class="metric-detail-chart-wrap">
+          <div class="md-chart" id="dd-precip-chart"></div>
+          <div class="md-hourly-axis" id="dd-precip-axis"></div>
+        </div>
+      </div>
+      <div class="day-detail-section">
+        <div class="day-detail-title">Wind</div>
+        <div class="day-detail-sub" id="dd-wind-sub"></div>
+        <div class="metric-detail-chart-wrap">
+          <div class="md-chart" id="dd-wind-chart"></div>
+          <div class="md-hourly-axis" id="dd-wind-axis"></div>
+        </div>
+      </div>
+      <div class="day-detail-section">
+        <div class="day-detail-title">Humidity</div>
+        <div class="day-detail-sub" id="dd-humidity-sub"></div>
+        <div class="metric-detail-chart-wrap">
+          <div class="md-chart" id="dd-humidity-chart"></div>
+          <div class="md-hourly-axis" id="dd-humidity-axis"></div>
+        </div>
+      </div>
+    </div>
+    <div class="md-dots" id="dd-dots"></div>
+  </div>
+
+  <div id="debug-status" class="debug-status"></div>
+
+  <button id="video-sound" class="round-btn video-sound" aria-label="Turn sound on"><svg class="snd-off" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16.5 9.5l5 5M21.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="snd-on" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/><path d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.6 8.6 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  <script src="matte.js?v=122"></script>
+  <script src="app.js?v=122"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# secrets and personal data: never commit
+config.json
+config.json.*
+public/photos-cache*/
+cache/
+state/
+logs/
+backups/
+node_modules/
+# compiled helper (build it yourself, see README)
+bin/reminders_helper
+.env
+*.log
